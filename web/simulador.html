@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Simulador de suspensão automotiva</title>
+<style>
+:root{color-scheme:light;--bg:#f3f6fa;--pn:#fff;--bd:#d8e0e9;--fg:#1c2733;--mu:#5d6b7a;--ac:#0b6bcb;--nv:#0f2742;--or:#d9480f;--gr:#2b8a3e;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{padding:16px 24px;background:var(--nv);color:#fff;border-bottom:4px solid var(--ac)}h1{font-size:1.3rem;margin:0;letter-spacing:-.01em}header span{color:#b8c9dc;font-size:.85rem}
+#app{display:grid;grid-template-columns:280px 1fr;gap:18px;padding:18px;max-width:1500px;margin:0 auto}
+@media(max-width:900px){#app{grid-template-columns:1fr}}
+aside{background:var(--pn);border:1px solid var(--bd);border-radius:10px;padding:16px;align-self:start;box-shadow:0 1px 3px #0f27421a}
+label{display:block;font-size:.8rem;color:var(--mu);margin-top:10px;font-weight:600}
+input,select{width:100%;background:#fff;color:var(--fg);border:1px solid #c3cdd9;border-radius:6px;padding:7px 9px;font:inherit}
+button{background:#fff;color:var(--fg);border:1px solid #c3cdd9;border-radius:6px;padding:7px 14px;font:inherit;cursor:pointer}button:hover{background:#eef3f9}
+button.p{background:var(--ac);color:#fff;border:0;font-weight:700;width:100%;margin-top:16px;padding:11px}button.p:hover{background:#095ab0}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--ac);outline-offset:1px}
+nav{display:flex;gap:4px;flex-wrap:wrap;margin-bottom:14px;border-bottom:1px solid var(--bd)}nav button{border:0;border-radius:6px 6px 0 0;background:transparent;color:var(--mu);font-weight:600;padding:9px 16px}nav button.on{background:#fff;color:var(--ac);box-shadow:inset 0 -3px 0 var(--ac)}
+.tab{display:none}.tab.on{display:block}
+canvas{width:100%;display:block;background:#fff;border:1px solid var(--bd);border-radius:10px;box-shadow:0 1px 3px #0f27421a}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:12px 0}.row input[type=range]{flex:1;min-width:160px;padding:0}.row select{width:auto}
+.kpis{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}
+.k{background:var(--pn);border:1px solid var(--bd);border-top:3px solid var(--ac);border-radius:10px;padding:12px 14px;box-shadow:0 1px 3px #0f27421a}.k b{display:block;font-size:1.5rem;color:var(--nv);line-height:1.3}.k small{color:var(--mu)}
+table{border-collapse:collapse;width:100%;font-size:.82rem;background:#fff}th,td{padding:7px 10px;border-bottom:1px solid #e3e9f0;text-align:right;white-space:nowrap}th{color:var(--nv);background:#eaf0f7;font-weight:700}td:first-child,th:first-child,td:nth-child(2),th:nth-child(2){text-align:left}tr:hover td{background:#f6f9fc}
+.sc{overflow-x:auto;margin:8px 0 18px;border:1px solid var(--bd);border-radius:10px}.sc table{margin:0}
+.bar{display:flex;align-items:center;gap:8px;margin:5px 0;font-size:.84rem}.bar i{display:block;height:14px;background:var(--ac);border-radius:3px}
+.w{background:#fff4e0;border:1px solid #f0b429;color:#7a4b00;border-radius:8px;padding:10px 14px;margin:0 0 14px;font-size:.88rem}
+h2{font-size:1.05rem;margin:22px 0 6px;color:var(--nv)}.mu{color:var(--mu);font-size:.82rem}
+</style></head><body>
+<header><h1>Simulador de suspensão automotiva</h1><span>Modelo linear de quarto de veículo, 2 graus de liberdade, integração RK4. Coordenadas em torno do equilíbrio estático.</span></header>
+<div id="app"><aside id="ctl"></aside>
+<main><nav id="nav"></nav><div id="warn"></div>
+<section class="tab" id="t-anim"><canvas id="an" width="960" height="440" aria-label="Animação da suspensão"></canvas>
+<div class="row"><button id="pl">Pausar</button><input type="range" id="sl" min="0" value="0" aria-label="Instante"><span id="tl" class="mu"></span>
+<select id="ps" aria-label="Velocidade de reprodução"><option value=".05">0,05×</option><option value=".1" selected>0,1×</option><option value=".25">0,25×</option><option value="1">1× (tempo real)</option></select>
+<select id="ex" aria-label="Ampliação vertical"><option value="1">Ampliação 1×</option><option value="3" selected>Ampliação 3×</option><option value="6">Ampliação 6×</option><option value="10">Ampliação 10×</option></select></div>
+<p class="mu">Mola (azul → laranja ao comprimir) e amortecedor (brilho proporcional à potência dissipada) são componentes distintos. A deformação do pneu e o relevo da pista seguem a ampliação escolhida.</p></section>
+<section class="tab" id="t-gr"><div id="charts"></div><p class="mu">Passe o mouse (ou toque) sobre um gráfico para ler os valores. O cursor é compartilhado entre os quatro gráficos.</p></section>
+<section class="tab" id="t-cmp"><h2>Nove combinações de mola e amortecedor</h2><p class="mu">Mesma massa, pista, velocidade e condições iniciais. O score é exploratório: média de quatro métricas normalizadas por min–max, com pesos iguais.</p><div class="sc" id="cmp"></div>
+<h2>Efeito da velocidade (parâmetros atuais)</h2><div class="sc" id="spd"></div>
+<div class="row"><button id="e1">Exportar comparação (CSV)</button><button id="e2">Exportar velocidades (CSV)</button></div></section>
+<section class="tab" id="t-db"><div class="kpis" id="kp"></div><h2>Melhores por critério</h2><div id="win"></div><h2>Score didático por combinação (menor é melhor)</h2><div id="bars"></div><h2>Aceleração RMS por velocidade</h2><div id="sbars"></div></section>
+<section class="tab" id="t-dt"><p>Exporte a série temporal da simulação atual: tempo, pista, carroceria, roda, velocidades, acelerações, curso da suspensão e deflexão do pneu.</p><div class="row"><button id="e3">Exportar série temporal (CSV)</button><button id="e4">Exportar indicadores (JSON)</button></div></section>
+</main></div>
+<script>
+const $=s=>document.querySelector(s),fx=(x,d=2)=>isFinite(x)?x.toFixed(d).replace('.',','):'indefinido',G=9.81;
+//CORE
+function rng(s){return()=>{s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function makeRoad(type,h,L,lam){const cp=(x,a,l)=>x<0||x>l?0:a*(1-Math.cos(2*Math.PI*x/l))/2;
+if(type==='Lombada')return{z:x=>cp(x,h,L),end:L};if(type==='Buraco')return{z:x=>cp(x,-h,L),end:L};
+if(type==='Pista senoidal')return{z:x=>x<0?0:h*Math.sin(2*Math.PI*x/lam),end:NaN};
+const r=rng(7),P=[];let s=0;for(let i=0;i<8;i++){const l=L*(.6+.8*r()),a=h*(.4+.6*r())*(r()<.5?-1:1);P.push([s,l,a]);s+=l}
+return{z:x=>{for(const[s0,l,a]of P)if(x>=s0&&x<=s0+l)return cp(x-s0,a,l);return 0},end:s}}
+function sim(p,rd){const v=p.v/3.6,k=Math.ceil(2000/p.fs),dt=1/(p.fs*k),n=Math.round(p.T*p.fs)+1,zr=t=>rd.z(v*t-2);
+const f=(t,y)=>{const F=p.ks*(y[0]-y[2])+p.cs*(y[1]-y[3]);return[y[1],-F/p.ms,y[3],(F-p.kt*(y[2]-zr(t)))/p.mu]},ax=(a,b,h)=>a.map((q,i)=>q+h*b[i]);
+let y=[0,0,0,0];const o={t:[],zr:[],zs:[],vs:[],as:[],zu:[],vu:[],au:[]};
+for(let i=0;i<n;i++){const t=i/p.fs,d=f(t,y);o.t.push(t);o.zr.push(zr(t));o.zs.push(y[0]);o.vs.push(y[1]);o.as.push(d[1]);o.zu.push(y[2]);o.vu.push(y[3]);o.au.push(d[3]);
+for(let j=0;j<k;j++){const q=t+j*dt,a=f(q,y),b=f(q+dt/2,ax(y,a,dt/2)),c=f(q+dt/2,ax(y,b,dt/2)),e=f(q+dt,ax(y,c,dt));y=y.map((u,m)=>u+dt/6*(a[m]+2*b[m]+2*c[m]+e[m]))}}
+return o}
+function metrics(o,p,rd){const n=o.t.length,mx=a=>a.reduce((m,x)=>Math.max(m,Math.abs(x)),0),tr=o.zs.map((z,i)=>z-o.zu[i]),df=o.zu.map((z,i)=>z-o.zr[i]),pk=mx(o.zs),tE=(2+rd.end)/(p.v/3.6);let st=NaN;
+if(isFinite(tE)&&tE<p.T){let j=-1;for(let i=n-1;i>=0&&o.t[i]>=tE;i--)if(Math.abs(o.zs[i])>.02*pk){j=i;break}st=j<0?0:j===n-1?NaN:o.t[j+1]-tE}
+const ds=G*(p.ms+p.mu)/p.kt;
+return{rms:Math.sqrt(o.as.reduce((s,a)=>s+a*a,0)/n),pkA:mx(o.as),zs:pk,zu:mx(o.zu),trav:mx(tr),defl:mx(df),st,minTire:Math.min(...df.map(d=>ds-d))}}
+function nat(p){const a=p.ks/p.ms,b=(p.ks+p.kt)/p.mu,tr=a+b,det=a*b-p.ks*p.ks/(p.ms*p.mu),d=Math.sqrt(tr*tr-4*det);return[Math.sqrt((tr-d)/2)/6.2832,Math.sqrt((tr+d)/2)/6.2832]}
+const SPR=[['Macia',14000],['Intermediária',18000],['Rígida',24000]],DMP=[['Baixo',750],['Intermediário',1500],['Elevado',2250]];
+function compare(p,rd){const R=[];for(const[mn,k]of SPR)for(const[an,c]of DMP){const q={...p,ks:k,cs:c};R.push({mola:mn,amort:an,ks:k,cs:c,...metrics(sim(q,rd),q,rd)})}
+const K=['rms','pkA','trav','defl'],lo=K.map(x=>Math.min(...R.map(r=>r[x]))),hi=K.map(x=>Math.max(...R.map(r=>r[x])));
+R.forEach(r=>r.score=K.reduce((s,x,i)=>s+(hi[i]>lo[i]?(r[x]-lo[i])/(hi[i]-lo[i]):0),0)/4);R.sort((a,b)=>a.score-b.score);R.forEach((r,i)=>r.pos=i+1);return R}
+//ENDCORE
+if(typeof document==='undefined')module.exports={makeRoad,sim,metrics,nat,compare};else{
+const F=[['ms','Massa suspensa (kg)',320,10,2000,10],['mu','Massa não suspensa (kg)',40,5,300,5],['ks','Rigidez da mola ks (N/m)',18000,1000,100000,1000],['cs','Amortecimento cs (N·s/m)',1500,100,10000,100],['kt','Rigidez do pneu kt (N/m)',180000,10000,500000,5000],['v','Velocidade (km/h)',30,1,120,1],['T','Duração (s)',6,2,15,.5],['h','Altura / profundidade (m)',.05,.005,.3,.005],['L','Comprimento do obstáculo (m)',2,.2,10,.2],['lam','Comprimento de onda (m, senoidal)',2,.2,30,.2]];
+$('#ctl').innerHTML='<label>Tipo de evento</label><select id="rt"><option>Lombada</option><option>Buraco</option><option>Estrada irregular</option><option>Pista senoidal</option></select>'+F.map(f=>`<label for="i_${f[0]}">${f[1]}</label><input id="i_${f[0]}" type="number" value="${f[2]}" min="${f[3]}" max="${f[4]}" step="${f[5]}">`).join('')+'<label>Amostragem (Hz)</label><select id="fs"><option>100</option><option>200</option><option selected>500</option><option>750</option><option>1000</option></select><button class="p" id="run">Executar simulação</button><p class="mu" id="er"></p>';
+const TB=[['anim','Animação'],['gr','Gráficos'],['cmp','Comparação'],['db','Dashboard'],['dt','Dados']];
+$('#nav').innerHTML=TB.map(t=>`<button data-t="${t[0]}">${t[1]}</button>`).join('');
+function tab(id){document.querySelectorAll('.tab').forEach(e=>e.classList.toggle('on',e.id==='t-'+id));document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===id));if(S)drawAll()}
+$('#nav').onclick=e=>e.target.dataset.t&&tab(e.target.dataset.t);
+const CH=[['Deslocamentos (mm)',[['zr',1e3,'#7b8794','pista'],['zu',1e3,'#d9480f','roda'],['zs',1e3,'#0b6bcb','carroceria']]],['Aceleração vertical da carroceria (m/s²)',[['as',1,'#0b6bcb','carroceria']]],['Curso da suspensão zs − zu (mm)',[['tr',1e3,'#7048e8','curso']]],['Deflexão dinâmica do pneu zu − zr (mm)',[['df',1e3,'#2b8a3e','pneu']]]];
+$('#charts').innerHTML=CH.map((c,i)=>`<canvas class="ch" data-i="${i}" style="height:200px;margin-bottom:10px"></canvas>`).join('');
+let S=null,ci=0,play=true,ti=0,last=0;
+const rd0=()=>{const g=k=>+$('#i_'+k).value;return{p:{ms:g('ms'),mu:g('mu'),ks:g('ks'),cs:g('cs'),kt:g('kt'),v:g('v'),T:g('T'),fs:+$('#fs').value},rd:makeRoad($('#rt').value,g('h'),g('L'),g('lam'))}};
+function run(){const bad=F.find(f=>{const x=+$('#i_'+f[0]).value;return!(x>=f[3]&&x<=f[4])});if(bad){$('#er').textContent='Valor fora do intervalo em "'+bad[1]+'" ('+bad[3]+' a '+bad[4]+').';return}$('#er').textContent='';
+const{p,rd}=rd0(),o=sim(p,rd);o.tr=o.zs.map((z,i)=>z-o.zu[i]);o.df=o.zu.map((z,i)=>z-o.zr[i]);
+const m=metrics(o,p,rd),R=compare(p,rd),SP=[15,30,60].map(v=>{const q={...p,v};return{v,...metrics(sim(q,rd),q,rd)}});
+S={p,rd,o,m,R,SP,type:$('#rt').value};ti=0;$('#sl').max=o.t.length-1;
+$('#warn').innerHTML=m.minTire<0?'<div class="w">Perda de contato: a força do pneu ficou negativa (tração fictícia). O modelo linear de contato contínuo não é válido para esta simulação; interprete com cautela.</div>':'';
+drawAll()}
+$('#run').onclick=run;
+const tbl=(h,rows)=>'<table><tr>'+h.map(x=>'<th>'+x+'</th>').join('')+'</tr>'+rows.map(r=>'<tr>'+r.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</table>';
+const rowR=r=>[r.mola||'',r.amort||'',r.ks,r.cs,fx(r.rms,3),fx(r.pkA,3),fx(r.zs*1e3,1),fx(r.zu*1e3,1),fx(r.trav*1e3,1),fx(r.defl*1e3,2),fx(r.st,3),r.score==null?'':fx(r.score,3),r.pos||''];
+const HD=['Mola','Amort.','ks (N/m)','cs (N·s/m)','RMS (m/s²)','Pico (m/s²)','Carroceria (mm)','Roda (mm)','Curso (mm)','Pneu (mm)','Acomodação (s)','Score','Pos.'];
+function dash(){const m=S.m,[f1,f2]=nat(S.p),ze=S.p.cs/2/Math.sqrt(S.p.ks*S.p.ms),K=(l,v,u)=>`<div class="k"><small>${l}</small><b>${v}</b><small>${u}</small></div>`;
+$('#kp').innerHTML=K('Aceleração RMS',fx(m.rms,3),'m/s²')+K('Pico de aceleração',fx(m.pkA,3),'m/s²')+K('Deslocamento da carroceria',fx(m.zs*1e3,1),'mm')+K('Deslocamento da roda',fx(m.zu*1e3,1),'mm')+K('Curso da suspensão',fx(m.trav*1e3,1),'mm')+K('Deflexão dinâmica do pneu',fx(m.defl*1e3,2),'mm')+K('Tempo de acomodação',fx(m.st,3),'s (faixa de 2 %)')+K('Frequências naturais',fx(f1,2)+' / '+fx(f2,2),'Hz')+K('Razão de amortecimento ζ',fx(ze,2),'cs / (2·√(ks·ms))');
+const b=(k,l)=>{const r=S.R.reduce((a,c)=>c[k]<a[k]?c:a);return`<p>${l}: <b>${r.mola} / ${r.amort}</b></p>`};
+$('#win').innerHTML=b('rms','Menor aceleração RMS')+b('pkA','Menor pico de aceleração')+b('trav','Menor curso da suspensão')+b('defl','Menor deflexão do pneu')+`<p>Melhor score combinado: <b>${S.R[0].mola} / ${S.R[0].amort}</b></p>`;
+const mxs=Math.max(...S.R.map(r=>r.score))||1;$('#bars').innerHTML=S.R.map(r=>`<div class="bar"><span style="width:200px">${r.pos}. ${r.mola} / ${r.amort}</span><i style="width:${Math.max(2,r.score/mxs*55)}%"></i>${fx(r.score,2)}</div>`).join('');
+const mv=Math.max(...S.SP.map(r=>r.rms));$('#sbars').innerHTML=S.SP.map(r=>`<div class="bar"><span style="width:200px">${r.v} km/h</span><i style="width:${r.rms/mv*55}%"></i>${fx(r.rms,3)} m/s²</div>`).join('')}
+function charts(){document.querySelectorAll('.ch').forEach(cv=>{const[tt,ser]=CH[+cv.dataset.i],dpr=devicePixelRatio||1,w=cv.clientWidth,h=200;cv.width=w*dpr;cv.height=h*dpr;const c=cv.getContext('2d');c.scale(dpr,dpr);
+const o=S.o,n=o.t.length,X0=48,X1=w-12,Y0=34,Y1=h-22;let lo=1e9,hi=-1e9;ser.forEach(s=>o[s[0]].forEach(x=>{lo=Math.min(lo,x*s[1]);hi=Math.max(hi,x*s[1])}));if(hi-lo<1e-9){hi+=1;lo-=1}const pd=(hi-lo)*.08;lo-=pd;hi+=pd;
+const px=i=>X0+i/(n-1)*(X1-X0),py=v=>Y1-(v-lo)/(hi-lo)*(Y1-Y0);c.font='12px system-ui';c.fillStyle='#1c2733';c.fillText(tt,X0,14);c.strokeStyle='#e3e8ee';c.fillStyle='#5d6b7a';
+for(let k=0;k<=4;k++){const v=lo+(hi-lo)*k/4;c.beginPath();c.moveTo(X0,py(v));c.lineTo(X1,py(v));c.stroke();c.fillText(fx(v,Math.abs(hi)<10?1:0),2,py(v)+4)}
+for(let k=0;k<=5;k++){const i=Math.round((n-1)*k/5);c.fillText(fx(o.t[i],1)+' s',px(i)-12,h-6)}
+ser.forEach((s,j)=>{c.beginPath();const st=Math.max(1,Math.floor(n/(X1-X0)));for(let i=0;i<n;i+=st)i?c.lineTo(px(i),py(o[s[0]][i]*s[1])):c.moveTo(px(i),py(o[s[0]][i]*s[1]));c.strokeStyle=s[2];c.lineWidth=1.6;c.stroke();
+c.fillStyle=s[2];const tx=X1-(ser.length-j)*128;c.fillText(s[3]+': '+fx(o[s[0]][ci]*s[1],2),tx,14)});
+c.strokeStyle='#1c273366';c.beginPath();c.moveTo(px(ci),Y0);c.lineTo(px(ci),Y1);c.stroke()})}
+document.querySelectorAll('.ch').forEach(cv=>{const mv=e=>{const r=cv.getBoundingClientRect(),x=(e.touches?e.touches[0].clientX:e.clientX)-r.left;ci=Math.max(0,Math.min(S.o.t.length-1,Math.round((x-48)/(r.width-60)*(S.o.t.length-1))));charts()};cv.onmousemove=mv;cv.ontouchmove=mv});
+function anim(){const cv=$('#an'),c=cv.getContext('2d'),W=960,H=440,o=S.o,p=S.p,E=+$('#ex').value,i=ti|0,t=o.t[i],sc=200,cx=380,gb=405,Rr=.28,v=p.v/3.6;
+c.setTransform(1,0,0,1,0,0);c.fillStyle='#ffffff';c.fillRect(0,0,W,H);const w=x=>v*t-2+(x-cx)/sc,gy=x=>gb-E*sc*S.rd.z(w(x));
+c.beginPath();c.moveTo(0,H);for(let x=0;x<=W;x+=4)c.lineTo(x,gy(x));c.lineTo(W,H);c.closePath();c.fillStyle='#dde3ea';c.fill();
+c.beginPath();for(let x=0;x<=W;x+=4)x?c.lineTo(x,gy(x)):c.moveTo(x,gy(x));c.strokeStyle='#d99a00';c.lineWidth=3;c.stroke();
+const cy=gb-sc*(Rr+E*o.zu[i]),ry=Math.max(.4*sc*Rr,sc*(Rr-E*(o.zr[i]-o.zu[i]))),rx=sc*Rr+.6*(sc*Rr-ry),ang=v*t/.3;
+c.beginPath();c.ellipse(cx,cy,rx,ry,0,0,7);c.fillStyle='#1f2933';c.fill();c.lineWidth=12;c.strokeStyle='#46515e';c.stroke();
+c.beginPath();c.arc(cx,cy,34,0,7);c.fillStyle='#c9d2db';c.fill();c.lineWidth=3;c.strokeStyle='#6c7a89';c.stroke();
+c.beginPath();for(let k=0;k<5;k++){const q=ang+k*1.2566;c.moveTo(cx,cy);c.lineTo(cx+Math.cos(q)*32,cy+Math.sin(q)*32)}c.stroke();
+const yB=cy-36,yT=175-sc*E*o.zs[i],comp=o.zu[i]-o.zs[i],fd=S.p.cs*(o.vs[i]-o.vu[i]),pw=Math.min(1,fd*fd/p.cs/Math.max(1e-9,S.pmax));
+c.fillStyle='#6b7785';c.fillRect(cx-4,yB,8,cy-yB);c.fillStyle='#8f9ba8';c.fillRect(cx-60,yB-4,120,5);
+const sx=cx-34,y1=yB-4;c.beginPath();c.moveTo(sx,yT);for(let k=1;k<=14;k++)c.lineTo(sx+(k%2?18:-18),yT+(y1-yT)*k/15);c.lineTo(sx,y1);c.strokeStyle=`hsl(${205-150*Math.max(0,Math.min(1,comp/.04))},85%,45%)`;c.lineWidth=5;c.lineJoin='round';c.stroke();
+const dx=cx+34,py=Math.max(yB-86,Math.min(yB-12,yT+50));c.fillStyle=`rgba(217,72,15,${.12+.4*pw})`;c.strokeStyle='#5d6b7a';c.lineWidth=2;c.shadowColor='#d9480f';c.shadowBlur=22*pw;c.fillRect(dx-14,yB-90,28,86);c.strokeRect(dx-14,yB-90,28,86);c.shadowBlur=0;
+c.fillStyle='#37424e';c.fillRect(dx-11,py-4,22,8);c.beginPath();c.moveTo(dx,yT);c.lineTo(dx,py);c.lineWidth=6;c.strokeStyle='#7b8794';c.stroke();
+c.fillStyle='#c9d6e3';c.fillRect(cx-130,yT-52,260,52);c.fillStyle='#13202c';c.font='700 14px system-ui';c.textAlign='center';c.fillText('Carroceria · '+p.ms+' kg',cx,yT-22);c.textAlign='left';
+c.fillStyle='#5d6b7a';c.font='13px system-ui';const L=['t = '+fx(t,3)+' s · '+p.v+' km/h · '+S.type,'Roda: '+fx(o.zu[i]*1e3,1)+' mm · Carroceria: '+fx(o.zs[i]*1e3,1)+' mm','Força da mola: '+fx(p.ks*(o.zs[i]-o.zu[i]),0)+' N','Força do amortecedor: '+fx(fd,0)+' N','Deflexão do pneu: '+fx((G*(p.ms+p.mu)/p.kt+o.zr[i]-o.zu[i])*1e3,1)+' mm','Ampliação vertical: '+E+'×'];L.forEach((s,k)=>c.fillText(s,640,30+k*20));
+$('#sl').value=i;$('#tl').textContent=fx(t,2)+' s'}
+function drawAll(){S.pmax=Math.max(...S.o.vs.map((x,i)=>{const d=x-S.o.vu[i];return S.p.cs*d*d}));dash();$('#cmp').innerHTML=tbl(HD,S.R.map(rowR));$('#spd').innerHTML=tbl(['Velocidade (km/h)',...HD.slice(4,11)],S.SP.map(r=>{const q=rowR(r);return[r.v,...q.slice(4,11)]}));charts();anim()}
+$('#sl').oninput=e=>{ti=+e.target.value;play=false;$('#pl').textContent='Continuar';anim()};
+$('#pl').onclick=()=>{play=!play;if(play&&ti>=S.o.t.length-1)ti=0;$('#pl').textContent=play?'Pausar':'Continuar'};
+$('#ex').onchange=()=>S&&anim();
+function loop(now){const dw=Math.min((now-last)/1000,.05);last=now;if(S&&play&&$('#t-anim').classList.contains('on')){ti=Math.min(S.o.t.length-1,ti+dw*S.p.fs*+$('#ps').value);if(ti>=S.o.t.length-1){play=false;$('#pl').textContent='Reiniciar';$('#pl').onclick=()=>{ti=0;play=true;$('#pl').textContent='Pausar';$('#pl').onclick=pb}}anim()}requestAnimationFrame(loop)}
+const pb=$('#pl').onclick;
+const dl=async(n,txt,m)=>{try{const d=window.claude&&await claude.use('downloads');if(d){await d.save({filename:n,data:txt});return}if(window.claude){alert('Salvar arquivos não está disponível nesta visualização.');return}
+const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([txt],{type:m||'text/csv'}));a.download=n;a.click();URL.revokeObjectURL(a.href)}catch(e){if(!e||e.code!=='declined')alert('Não foi possível salvar o arquivo: '+((e&&e.message)||'erro'))}};
+const csv=(h,rows)=>h.join(',')+'\n'+rows.map(r=>r.join(',')).join('\n');
+$('#e1').onclick=()=>S&&dl('comparacao_suspensoes.csv',csv(['mola','amortecimento','rigidez_mola_N_m','amortecimento_N_s_m','body_acceleration_rms_m_s2','body_acceleration_peak_m_s2','body_displacement_peak_m','wheel_displacement_peak_m','suspension_travel_peak_m','tire_deflection_peak_m','settling_time_after_road_s','score_compromisso_didatico','posicao_score'],S.R.map(r=>[r.mola,r.amort,r.ks,r.cs,r.rms,r.pkA,r.zs,r.zu,r.trav,r.defl,isFinite(r.st)?r.st:'',r.score,r.pos])));
+$('#e2').onclick=()=>S&&dl('comparacao_velocidades.csv',csv(['velocidade_km_h','rms_m_s2','pico_m_s2','carroceria_m','roda_m','curso_m','pneu_m','acomodacao_s'],S.SP.map(r=>[r.v,r.rms,r.pkA,r.zs,r.zu,r.trav,r.defl,isFinite(r.st)?r.st:''])));
+$('#e3').onclick=()=>{if(!S)return;const o=S.o;dl('historico_simulacao.csv',csv(['tempo_s','pista_zr_m','carroceria_zs_m','velocidade_carroceria_m_s','aceleracao_carroceria_m_s2','roda_zu_m','velocidade_roda_m_s','aceleracao_roda_m_s2','curso_suspensao_m','deflexao_pneu_m'],o.t.map((t,i)=>[t,o.zr[i],o.zs[i],o.vs[i],o.as[i],o.zu[i],o.vu[i],o.au[i],o.tr[i],o.df[i]])))};
+$('#e4').onclick=()=>S&&dl('indicadores.json',JSON.stringify({parametros:S.p,evento:S.type,indicadores:S.m,frequencias_naturais_hz:nat(S.p)},null,1),'application/json');
+addEventListener('resize',()=>S&&drawAll());tab('anim');run();requestAnimationFrame(loop)}
+</script></body></html>

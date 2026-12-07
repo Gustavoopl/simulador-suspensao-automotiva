@@ -1,0 +1,14 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+
+# Segredos e configurações locais
+.streamlit/secrets.toml
+.env
+
+# Sistema
+.DS_Store

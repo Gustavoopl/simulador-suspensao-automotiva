@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: transparent; color: #e8f1f8; font-family: system-ui, Arial, sans-serif; }
+  .shell { border: 1px solid #284258; border-radius: 14px; overflow: hidden; background: #0d1c2b; }
+  canvas { display: block; width: 100%; height: auto; }
+  .controls { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; padding: 12px 16px; border-top: 1px solid #263d52; }
+  button, select { border: 1px solid #32637a; background: #164d67; color: #f2fbff; border-radius: 8px; padding: 8px 13px; font: 600 13px system-ui, Arial, sans-serif; cursor: pointer; }
+  select { background: #12283a; }
+  input[type=range] { flex: 1; min-width: 160px; accent-color: #38d5e8; }
+  output { font: 13px ui-monospace, monospace; color: #9cb1c4; min-width: 60px; text-align: right; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <canvas id="cena" width="1120" height="440" role="img" aria-label="Animação da suspensão passando pela pista"></canvas>
+  <div class="controls">
+    <button id="play" type="button">Pausar</button>
+    <button id="restart" type="button">Reiniciar</button>
+    <input id="seek" type="range" min="0" value="0" aria-label="Instante da simulação">
+    <output id="time">0,00 s</output>
+    <select id="rate" aria-label="Velocidade de reprodução">
+      <option value="0.1">0,1×</option>
+      <option value="0.25" selected>0,25×</option>
+      <option value="0.5">0,5×</option>
+      <option value="1">1× (tempo real)</option>
+    </select>
+  </div>
+</div>
+<script>
+const D = __DADOS__;
+
+// Escalas do desenho. Os deslocamentos verticais são ampliados só na animação.
+const PX_PER_M_X = 160, PX_PER_M_Y = 220, ZOOM_Y = 3;
+const GROUND_Y = 360, WHEEL_X = 420, WHEEL_R = 70, BODY_BOTTOM_Y = 175;
+const CYAN = '#38d5e8', ORANGE = '#ff9855', BLUE = '#62a0ff', TEXT = '#dce7f0', MUTED = '#9bb0c2';
+
+const canvas = document.getElementById('cena'), ctx = canvas.getContext('2d');
+const W = canvas.width, H = canvas.height;
+const playBtn = document.getElementById('play'), seek = document.getElementById('seek');
+const timeLabel = document.getElementById('time'), rate = document.getElementById('rate');
+const duration = D.t[D.t.length - 1];
+seek.max = D.t.length - 1;
+
+let simTime = 0, playing = true, lastStamp = null;
+
+const decimal = (value, digits) => value.toFixed(digits).replace('.', ',');
+const frameAt = time => Math.min(D.t.length - 1, Math.round(time / duration * (D.t.length - 1)));
+
+function roadAt(x) {
+  if (D.roadType === 'Pista senoidal') return x < 0 ? 0 : D.heightM * Math.sin(2 * Math.PI * x / D.wavelengthM);
+  let height = 0;
+  for (const p of D.pulses) {
+    const local = x - p.start_m;
+    if (local >= 0 && local <= p.length_m) height += p.amplitude_m * 0.5 * (1 - Math.cos(2 * Math.PI * local / p.length_m));
+  }
+  return height;
+}
+
+function box(x, y, w, h, r, fill, stroke) {
+  ctx.beginPath(); ctx.roundRect(x, y, w, h, r);
+  ctx.fillStyle = fill; ctx.fill();
+  if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = 2; ctx.stroke(); }
+}
+
+function line(x1, y1, x2, y2, color, width) {
+  ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2);
+  ctx.strokeStyle = color; ctx.lineWidth = width; ctx.stroke();
+}
+
+function text(content, x, y, color, font = '600 13px system-ui, Arial') {
+  ctx.fillStyle = color; ctx.font = font; ctx.fillText(content, x, y);
+}
+
+function spring(x, top, bottom) {
+  const coils = 12;
+  ctx.beginPath(); ctx.moveTo(x, top);
+  for (let k = 1; k <= coils; k++) ctx.lineTo(x + (k % 2 ? 13 : -13), top + (bottom - top) * k / (coils + 1));
+  ctx.lineTo(x, bottom);
+  ctx.strokeStyle = BLUE; ctx.lineWidth = 5; ctx.lineJoin = 'round'; ctx.stroke();
+}
+
+function damper(x, top, bottom) {
+  line(x, top, x, bottom - 30, '#c2d1dc', 6);
+  box(x - 13, bottom - 50, 26, 50, 5, '#8a4a22', ORANGE);
+}
+
+function draw() {
+  const i = frameAt(simTime), zs = D.body[i], zu = D.wheel[i], zr = D.road[i];
+  const toPx = z => ZOOM_Y * PX_PER_M_Y * z;
+  ctx.fillStyle = '#0f2334'; ctx.fillRect(0, 0, W, H);
+
+  const position = D.speedMS * D.t[i];
+  ctx.beginPath(); ctx.moveTo(0, H);
+  for (let x = 0; x <= W; x += 4) ctx.lineTo(x, GROUND_Y - toPx(roadAt(position + (x - WHEEL_X) / PX_PER_M_X)));
+  ctx.lineTo(W, H); ctx.closePath();
+  ctx.fillStyle = '#293b4b'; ctx.fill(); ctx.strokeStyle = '#8da0b1'; ctx.lineWidth = 3; ctx.stroke();
+
+  const bodyY = BODY_BOTTOM_Y - toPx(zs), wheelY = GROUND_Y - WHEEL_R - toPx(zu), mountY = wheelY - 30;
+  ctx.beginPath(); ctx.arc(WHEEL_X, wheelY, WHEEL_R - 6, 0, Math.PI * 2);
+  ctx.fillStyle = '#111a23'; ctx.fill(); ctx.strokeStyle = '#708294'; ctx.lineWidth = 12; ctx.stroke();
+  ctx.beginPath(); ctx.arc(WHEEL_X, wheelY, 36, 0, Math.PI * 2);
+  ctx.fillStyle = '#758a9d'; ctx.fill();
+
+  line(WHEEL_X - 60, mountY, WHEEL_X + 60, mountY, '#c2d1dc', 6);
+  spring(WHEEL_X - 36, bodyY, mountY);
+  damper(WHEEL_X + 36, bodyY, mountY);
+  box(190, bodyY - 72, 460, 72, 16, '#b9c8d5', '#edf5fa');
+  text(`Carroceria: ${decimal(D.sprungMassKg, 0)} kg`, 215, bodyY - 30, '#14273a', '700 16px system-ui, Arial');
+
+  text('Mola', WHEEL_X - 100, (bodyY + mountY) / 2, BLUE);
+  text('Amortecedor', WHEEL_X + 62, (bodyY + mountY) / 2, ORANGE);
+  text(`Roda: ${decimal(D.unsprungMassKg, 0)} kg`, WHEEL_X + 86, wheelY + 5, TEXT);
+  text('Deslocamentos verticais ampliados 3× em relação ao equilíbrio', 20, H - 16, MUTED, '13px system-ui, Arial');
+
+  box(800, 24, 296, 190, 12, '#0a1826', '#2a4358');
+  text(`${D.roadType}, ${decimal(D.speedKmh, 0)} km/h`, 820, 54, CYAN, '700 15px system-ui, Arial');
+  [['Pista (zr)', zr], ['Roda (zu)', zu], ['Carroceria (zs)', zs], ['Curso (zs − zu)', zs - zu]].forEach(([label, value], row) => {
+    const y = 88 + row * 32;
+    text(label, 820, y, MUTED, '14px system-ui, Arial');
+    ctx.textAlign = 'right';
+    text(`${decimal(value * 1000, 1)} mm`, 1076, y, TEXT, '700 14px ui-monospace, monospace');
+    ctx.textAlign = 'left';
+  });
+
+  seek.value = i;
+  timeLabel.textContent = `${decimal(D.t[i], 2)} s`;
+}
+
+function setPlaying(value) {
+  playing = value;
+  playBtn.textContent = value ? 'Pausar' : 'Reproduzir';
+}
+
+function loop(stamp) {
+  const elapsed = lastStamp === null ? 0 : Math.min((stamp - lastStamp) / 1000, 0.1);
+  lastStamp = stamp;
+  if (playing) {
+    simTime = Math.min(duration, simTime + elapsed * Number(rate.value));
+    if (simTime >= duration) setPlaying(false);
+  }
+  draw();
+  requestAnimationFrame(loop);
+}
+
+playBtn.onclick = () => {
+  if (!playing && simTime >= duration) simTime = 0;
+  setPlaying(!playing);
+};
+document.getElementById('restart').onclick = () => { simTime = 0; setPlaying(true); };
+seek.oninput = () => { setPlaying(false); simTime = D.t[Number(seek.value)]; };
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
